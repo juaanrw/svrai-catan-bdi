@@ -285,6 +285,51 @@ class TestCatanMVP(unittest.TestCase):
         acepta_seguro, _ = maq.evaluate_trade_cfp(cfp_seguro, percept)
         self.assertTrue(acepta_seguro)
 
+    def test_bdi_discard_recalculates_value_and_protects_reserved_cards(self) -> None:
+        """Verifica que el descarte BDI recalcula valores tras cada carta y protege la reserva."""
+        bdi = BDIAgent("BDI_1")
+        others = [ReactiveHeuristicAgent(f"R_{i}") for i in range(1, 4)]
+        env = CatanSimulationEnvironment([bdi, *others], seed=31)
+        env._run_initial_setup_phase()
+
+        # Intención: CITY (necesita 3 ORE, 2 WHEAT). Tiene 3 WHEAT, 2 ORE, 3 SHEEP -> 8 cartas (descarta 4)
+        env.engine_players["BDI_1"].resources = {
+            "ORE": 2, "WHEAT": 3, "SHEEP": 3, "WOOD": 0, "BRICK": 0
+        }
+        bdi.perceive(env.build_percept("BDI_1", GamePhase.TURN_PLAY))
+        self.assertEqual(bdi.intencion_actual, "CITY")
+
+        p_disc = env.build_percept("BDI_1", GamePhase.DISCARD, cards_to_discard=4)
+        action = bdi.step(p_disc)
+
+        self.assertEqual(sum(action.discard_resources.values()), 4)
+        # Debe descartar las 3 SHEEP y solo 1 WHEAT excedente, conservando 2 ORE y 2 WHEAT
+        self.assertEqual(action.discard_resources.get("SHEEP", 0), 3)
+        self.assertEqual(action.discard_resources.get("WHEAT", 0), 1)
+        self.assertEqual(action.discard_resources.get("ORE", 0), 0)
+
+    def test_bdi_monopoly_event_updates_beliefs(self) -> None:
+        """Verifica que el evento PLAYED_MONOPOLY pone a 0 ese recurso en los rivales."""
+        bdi = BDIAgent("BDI_1")
+        others = [ReactiveHeuristicAgent(f"R_{i}") for i in range(1, 4)]
+        env = CatanSimulationEnvironment([bdi, *others], seed=37)
+        env._run_initial_setup_phase()
+
+        env.engine_players["R_1"].resources = {"ORE": 3, "WHEAT": 1, "SHEEP": 0, "WOOD": 0, "BRICK": 0}
+        env.engine_players["R_2"].resources = {"ORE": 0, "WHEAT": 0, "SHEEP": 0, "WOOD": 0, "BRICK": 0}
+        env._record_event("RESOURCES_PRODUCED", "R_1", {"resources": {"ORE": 3, "WHEAT": 1}})
+        bdi.perceive(env.build_percept("BDI_1", GamePhase.TURN_PLAY))
+        self.assertGreater(bdi.creencias_manos_rivales["R_1"]["ORE"], 0.0)
+
+        # R_2 juega MONOPOLY sobre ORE y captura los 3 ORE de R_1
+        env.engine_players["R_1"].resources["ORE"] = 0
+        env.engine_players["R_2"].resources["ORE"] = 3
+        env._record_event("PLAYED_MONOPOLY", "R_2", {"resource": "ORE", "taken": 3})
+        bdi.perceive(env.build_percept("BDI_1", GamePhase.TURN_PLAY))
+
+        self.assertEqual(bdi.creencias_manos_rivales["R_1"]["ORE"], 0.0)
+        self.assertEqual(bdi.creencias_manos_rivales["R_2"]["ORE"], 3.0)
+
 
 if __name__ == "__main__":
     unittest.main()

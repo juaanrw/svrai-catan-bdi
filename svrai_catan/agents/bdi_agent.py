@@ -79,8 +79,9 @@ class BDIAgent(ReactiveHeuristicAgent):
         # Ajustar las creencias para que sumen exactamente el total público de cartas de cada rival
         self._sincronizar_creencias_con_totales_publicos(percept)
 
-        # Actualizar (o mantener) la intención de construcción solo en la fase de juego normal
-        if percept.phase in (GamePhase.TURN_PLAY, GamePhase.DISCARD):
+        # Actualizar (o mantener) la intención de construcción solo en TURN_PLAY,
+        # donde LegalMoves contiene las construcciones legales del tablero.
+        if percept.phase == GamePhase.TURN_PLAY:
             self._deliberar_intencion(percept)
 
     def _decide_setup_settlement(self, percept: Percept) -> Action:
@@ -165,6 +166,16 @@ class BDIAgent(ReactiveHeuristicAgent):
                 self.creencias_manos_rivales[actor][r] = max(
                     0.0, self.creencias_manos_rivales[actor][r] - float(cant)
                 )
+
+        elif tipo == "PLAYED_MONOPOLY":
+            res_monopolizado = datos.get("resource")
+            capturado = float(datos.get("taken", 0))
+            if res_monopolizado in RESOURCES:
+                for rival in self.creencias_manos_rivales:
+                    if rival != actor:
+                        self.creencias_manos_rivales[rival][res_monopolizado] = 0.0
+                if actor in self.creencias_manos_rivales:
+                    self.creencias_manos_rivales[actor][res_monopolizado] += capturado
 
         # D) Robo con el ladrón (carta oculta: restamos proporcionalmente a la víctima)
         elif tipo == "ROBBER_MOVED" and datos.get("stole_card"):
@@ -253,6 +264,66 @@ class BDIAgent(ReactiveHeuristicAgent):
             return BUILD_COSTS["SETTLEMENT"]
         return BUILD_COSTS[self.intencion_actual]
 
+    def _try_play_dev_card(self, percept: Percept) -> Action | None:
+        """Juega cartas de desarrollo aprovechando creencias BDI y valor de recursos."""
+        playable = percept.legal_moves.playable_dev_cards
+        if not playable:
+            return None
+
+        me = percept.self_state
+
+        if "KNIGHT" in playable:
+            # Usa _seleccionar_ladron_bdi (y en Fase 3, su versión maquiavélica anti-líder)
+            hex_idx, victim = self._seleccionar_ladron_bdi(percept)
+            return Action(
+                action_type=ActionType.PLAY_DEV_CARD,
+                dev_card="KNIGHT",
+                dev_card_args={"hex_index": hex_idx, "target_player": victim},
+                reason="Caballero BDI: desplaza ladrón usando creencias y valoración",
+            )
+
+        if "ROADBUILDER" in playable and me.roads_left > 0 and percept.legal_moves.roads:
+            return Action(
+                action_type=ActionType.PLAY_DEV_CARD,
+                dev_card="ROADBUILDER",
+                reason="Construcción de Carreteras BDI",
+            )
+
+        if "YEAROFPLENTY" in playable:
+            mano_sim = dict(me.resources)
+            picks: list[str] = []
+            for _ in range(2):
+                mejor_r = max(
+                    RESOURCES,
+                    key=lambda r: self.calcular_valor_recurso(r, percept, mano_override=mano_sim),
+                )
+                picks.append(mejor_r)
+                mano_sim[mejor_r] += 1
+            return Action(
+                action_type=ActionType.PLAY_DEV_CARD,
+                dev_card="YEAROFPLENTY",
+                dev_card_args={"resources": tuple(picks)},
+                reason=f"Invento BDI: toma los 2 recursos de mayor valor ({picks})",
+            )
+
+        if "MONOPOLY" in playable:
+            valores = {r: self.calcular_valor_recurso(r, percept) for r in RESOURCES}
+            target_res = max(
+                RESOURCES,
+                key=lambda r: (
+                    self._cantidad_creida_en_rivales(r) * valores[r],
+                    valores[r],
+                ),
+            )
+            return Action(
+                action_type=ActionType.PLAY_DEV_CARD,
+                dev_card="MONOPOLY",
+                dev_card_args={"resource": target_res},
+                reason=f"Monopolio BDI sobre {target_res} según creencias de manos rivales",
+            )
+
+        return None
+
     def _try_immediate_build(self, percept: Percept) -> Action | None:
         """Construcción guiada por la intención BDI (sin malgastar recursos reservados)."""
         me = percept.self_state
@@ -318,7 +389,12 @@ class BDIAgent(ReactiveHeuristicAgent):
     # ==================================================================
     # 3. FUNCIÓN DE VALOR DE CADA RECURSO (Necesidad + Escasez en Mesa)
     # ==================================================================
-    def calcular_valor_recurso(self, recurso: str, percept: Percept) -> float:
+    def calcular_valor_recurso(
+        self,
+        recurso: str,
+        percept: Percept,
+        mano_override: dict[str, int] | None = None,
+    ) -> float:
         """Calcula cuánto vale 1 carta de `recurso` para el agente en este instante.
 
         Fórmula sencilla y transparente:
@@ -339,7 +415,7 @@ class BDIAgent(ReactiveHeuristicAgent):
            - Cuanto más escaso es en la mesa, mayor es su valor: `2.5 / (1.0 + total_en_manos)`.
         """
         me = percept.self_state
-        mano = me.resources
+        mano = mano_override if mano_override is not None else me.resources
         receta = self._receta_intencion_actual(percept)
         necesito = receta.get(recurso, 0)
         tengo = mano.get(recurso, 0)
@@ -549,10 +625,13 @@ class BDIAgent(ReactiveHeuristicAgent):
             disponibles = [r for r in RESOURCES if mano_temp[r] > 0]
             if not disponibles:
                 break
-            # Elegir el recurso disponible con menor valor actual
+            # Elegir el recurso disponible con menor valor actual recalculado sobre mano_temp
             peor_recurso = min(
                 disponibles,
-                key=lambda r: (self.calcular_valor_recurso(r, percept), -mano_temp[r]),
+                key=lambda r: (
+                    self.calcular_valor_recurso(r, percept, mano_override=mano_temp),
+                    -mano_temp[r],
+                ),
             )
             mano_temp[peor_recurso] -= 1
             descartadas[peor_recurso] = descartadas.get(peor_recurso, 0) + 1

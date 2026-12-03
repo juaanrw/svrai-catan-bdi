@@ -24,7 +24,7 @@ proyecto/
 │       ├── bdi_agent.py             # Fase 2 (BDI): creencias de manos rivales + valor de recursos + CNP
 │       └── machiavellian_agent.py   # Fase 3 (Teoría de Juegos): bloqueo maquiavélico a líderes + ladrón estratégico
 ├── tests/
-│   └── test_mvp.py                  # Suite de 9 tests unitarios y de integración (Fases 1, 2 y 3)
+│   └── test_mvp.py                  # Suite de 11 tests unitarios y de integración (Fases 1, 2 y 3)
 ├── run_mvp.py                       # Script CLI para ejecutar partidas trazadas o torneos individuales
 └── run_experiments.py               # Script de experimentación completa (ejecuta los 5 escenarios del informe)
 ```
@@ -65,9 +65,9 @@ python run_mvp.py --mode fase3 --games 40 --seed 42
 # 4. Duelo directo: 2 Maquiavélicos (Fase 3) vs 2 BDI puros (Fase 2)
 python run_mvp.py --mode maq_vs_bdi --games 40 --seed 42
 
-# 5. Ejecutar el Plan de Experimentación completo (los 5 escenarios de golpe)
-python run_experiments.py --games 24 --seed 42
+# 5. Ejecutar el Plan de Experimentación completo (los 5 escenarios x 100 partidas)
+python run_experiments.py --games 100 --seed 42
 
-# 6. Ejecutar la suite de 9 tests automatizados
+# 6. Ejecutar la suite de 11 tests automatizados
 python -m unittest discover -s tests -v
 ```

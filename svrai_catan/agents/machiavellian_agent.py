@@ -6,9 +6,9 @@ Extiende al `BDIAgent` de la Fase 2 incorporando razonamiento estratégico compe
 1. EMBARGO COMERCIAL AL LÍDER (`umbral_bloqueo_pv = 8`):
    Aunque un trueque 1x1 tenga utilidad local positiva de recursos, en Catán solo
    gana el primero en llegar a 10 PV. Si el agente rival tiene >= 8 PV visibles
-   (o >= 7 PV más cartas de desarrollo ocultas), el agente bloquea activamente
-   cualquier intercambio con él (salvo que ese intercambio permita al propio agente
-   maquiavélico alcanzar los 10 PV y ganar inmediatamente en su propio turno).
+   (o >= 7 PV más >= 2 cartas de desarrollo ocultas), el agente bloquea activamente
+   cualquier intercambio con él (salvo en su propio turno si esa carta le permite
+   completar inmediatamente su construcción actual).
 
 2. PENALIZACIÓN ESTRATÉGICA EN LA FUNCIÓN DE UTILIDAD (`calcular_penalizacion_rival`):
    En las ofertas entrantes (`evaluate_trade_cfp`), descuenta de la utilidad neta una

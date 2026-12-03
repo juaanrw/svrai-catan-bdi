@@ -126,6 +126,7 @@ class CatanSimulationEnvironment:
             h_idx: tuple(polygon_corners(self.board.flat, h_tile.hex))
             for h_idx, h_tile in self.board.hexTileDict.items()
         }
+        self._cached_board_view: BoardView | None = None
 
         self.trade_channel = TradeChannel()
         self.public_events: list[PublicEvent] = []
@@ -277,6 +278,7 @@ class CatanSimulationEnvironment:
         )
         with _silence_engine(True):
             eng_p.build_settlement(v_chosen, self.board)
+        self._cached_board_view = None
         self._sync_visible_vp(eng_p)
 
         # 2. Camino inicial adyacente al último poblado
@@ -290,6 +292,7 @@ class CatanSimulationEnvironment:
         )
         with _silence_engine(True):
             eng_p.build_road(e_chosen[0], e_chosen[1], self.board)
+        self._cached_board_view = None
         eng_p.maxRoadLength = self._compute_longest_road(eng_p)
 
         v_idx = self.board.boardGraph[v_chosen].vertexIndex
@@ -407,6 +410,7 @@ class CatanSimulationEnvironment:
         robber_spots = self.board.get_robber_spots()
         chosen_hex = hex_index if hex_index in robber_spots else next(iter(robber_spots.keys()))
         self.board.updateBoardGraph_robber(chosen_hex)
+        self._cached_board_view = None
 
         valid_targets = self._get_robber_targets_on_hex(chosen_hex, exclude_player=actor_name)
         victim_name: str | None = None
@@ -454,6 +458,7 @@ class CatanSimulationEnvironment:
             ):
                 with _silence_engine(True):
                     eng_p.build_settlement(action.vertex, self.board)
+                self._cached_board_view = None
                 self._sync_visible_vp(eng_p)
                 metrics.per_agent[agent.name].settlements_built += 1
                 # Un nuevo poblado puede cortar la carretera más larga de un rival
@@ -474,6 +479,7 @@ class CatanSimulationEnvironment:
             ):
                 with _silence_engine(True):
                     eng_p.build_city(action.vertex, self.board)
+                self._cached_board_view = None
                 self._sync_visible_vp(eng_p)
                 metrics.per_agent[agent.name].cities_built += 1
                 v_idx = self.board.boardGraph[action.vertex].vertexIndex
@@ -489,6 +495,7 @@ class CatanSimulationEnvironment:
             if edge_match is not None and eng_p.roadsLeft > 0 and can_afford(eng_p.resources, "ROAD"):
                 with _silence_engine(True):
                     eng_p.build_road(edge_match[0], edge_match[1], self.board)
+                self._cached_board_view = None
                 metrics.per_agent[agent.name].roads_built += 1
                 self._recompute_all_road_lengths_and_award()
                 self._record_event("BUILT_ROAD", agent.name, {})
@@ -504,6 +511,7 @@ class CatanSimulationEnvironment:
             ):
                 with _silence_engine(True):
                     eng_p.draw_devCard(self.board)
+                self._cached_board_view = None
                 self._sync_visible_vp(eng_p)
                 metrics.per_agent[agent.name].dev_cards_bought += 1
                 self._record_event("BOUGHT_DEV_CARD", agent.name, {})
@@ -585,6 +593,7 @@ class CatanSimulationEnvironment:
                 eng_p.resources["WOOD"] += 1
                 with _silence_engine(True):
                     eng_p.build_road(best_edge[0], best_edge[1], self.board)
+                self._cached_board_view = None
             self._recompute_all_road_lengths_and_award()
             self._record_event("PLAYED_ROADBUILDER", agent.name, {})
             self._log(f"    [Carta] {agent.name} juega CONSTRUCCIÓN DE CARRETERAS")
@@ -762,6 +771,9 @@ class CatanSimulationEnvironment:
         )
 
     def _build_board_view(self) -> BoardView:
+        if self._cached_board_view is not None:
+            return self._cached_board_view
+
         hexes: dict[int, HexInfo] = {}
         for h_idx, h_tile in self.board.hexTileDict.items():
             num = int(h_tile.resource.num) if h_tile.resource.num is not None else None
@@ -800,12 +812,13 @@ class CatanSimulationEnvironment:
             for v1, v2 in eng_p.buildGraph["ROADS"]:
                 roads_public.append((v1, v2, p_name))
 
-        return BoardView(
+        self._cached_board_view = BoardView(
             hexes=hexes,
             vertices=vertices,
             roads=tuple(roads_public),
             dev_cards_remaining=sum(self.board.devCardStack.values()),
         )
+        return self._cached_board_view
 
     def _build_legal_moves(
         self,
@@ -822,13 +835,12 @@ class CatanSimulationEnvironment:
         if phase == GamePhase.DISCARD:
             return LegalMoves(cards_to_discard=cards_to_discard)
 
-        robber_hexes = tuple(self.board.get_robber_spots().keys())
-        robber_targets = {
-            h_idx: self._get_robber_targets_on_hex(h_idx, exclude_player=eng_p.name)
-            for h_idx in robber_hexes
-        }
-
         if phase == GamePhase.MOVE_ROBBER:
+            robber_hexes = tuple(self.board.get_robber_spots().keys())
+            robber_targets = {
+                h_idx: self._get_robber_targets_on_hex(h_idx, exclude_player=eng_p.name)
+                for h_idx in robber_hexes
+            }
             return LegalMoves(
                 robber_hexes=robber_hexes,
                 robber_targets_by_hex=robber_targets,
@@ -861,6 +873,17 @@ class CatanSimulationEnvironment:
                 for card, amt in eng_p.devCards.items()
                 if card != "VP" and amt >= 1
             )
+
+        # Solo calcular casillas/objetivos del ladrón en TURN_PLAY si el agente puede jugar un Caballero
+        if "KNIGHT" in playable_devs:
+            robber_hexes = tuple(self.board.get_robber_spots().keys())
+            robber_targets = {
+                h_idx: self._get_robber_targets_on_hex(h_idx, exclude_player=eng_p.name)
+                for h_idx in robber_hexes
+            }
+        else:
+            robber_hexes = ()
+            robber_targets = {}
 
         return LegalMoves(
             settlements=legal_settlements,
@@ -914,10 +937,17 @@ class CatanSimulationEnvironment:
         hex_index: int,
         exclude_player: str,
     ) -> tuple[str, ...]:
-        players_dict = self.board.get_players_to_rob(hex_index)
         targets: list[str] = []
-        for p_obj in players_dict.keys():
-            if p_obj.name != exclude_player and sum(p_obj.resources.values()) > 0:
+        seen: set[str] = set()
+        for v_coord in self._hex_vertices[hex_index]:
+            p_obj = self.board.boardGraph[v_coord].state["Player"]
+            if (
+                p_obj is not None
+                and p_obj.name != exclude_player
+                and p_obj.name not in seen
+                and sum(p_obj.resources.values()) > 0
+            ):
+                seen.add(p_obj.name)
                 targets.append(p_obj.name)
         return tuple(targets)
 

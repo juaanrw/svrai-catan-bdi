@@ -44,14 +44,12 @@ class ReactiveHeuristicAgent(BaseAgent):
     ) -> None:
         super().__init__(name=name, agent_type="ReactiveMVP")
         self.max_trade_proposals_per_turn = max_trade_proposals_per_turn
-        self._setup_covered_resources: set[str] = set()
         self._last_active_turn: int = -1
         self._attempted_trades_this_turn: set[tuple[str, str]] = set()
         self._trades_proposed_this_turn: int = 0
 
     def reset_for_new_game(self) -> None:
         super().reset_for_new_game()
-        self._setup_covered_resources = set()
         self._last_active_turn = -1
         self._attempted_trades_this_turn = set()
         self._trades_proposed_this_turn = 0
@@ -154,8 +152,8 @@ class ReactiveHeuristicAgent(BaseAgent):
         if build_action is not None:
             return build_action
 
-        # Prioridad 3: Proponer trueque reactivo 1x1 a los demás agentes
-        trade_player_action = self._try_propose_reactive_trade(percept)
+        # Prioridad 3: Proponer trueque 1x1 a los demás agentes
+        trade_player_action = self._try_propose_trade(percept)
         if trade_player_action is not None:
             return trade_player_action
 
@@ -262,7 +260,7 @@ class ReactiveHeuristicAgent(BaseAgent):
 
         return None
 
-    def _try_propose_reactive_trade(self, percept: Percept) -> Action | None:
+    def _try_propose_trade(self, percept: Percept) -> Action | None:
         """Comercio reactivo ingenuo: si tiene 0 de algún recurso, ofrece cualquiera
         del que tenga 2 o más cartas, sin distinguir el valor de cada recurso.
         """

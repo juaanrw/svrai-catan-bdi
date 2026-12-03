@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .ontology import BUILD_COSTS, DICE_PIPS, RESOURCES
+from .ontology import BUILD_COSTS, DICE_PIPS
 from .percepts import BoardView, Percept
 
 
@@ -166,30 +166,6 @@ def select_robber_placement(percept: Percept) -> tuple[int, str | None]:
             best_victim = victim
 
     return best_hex, best_victim
-
-
-def select_cards_to_discard(
-    resources: dict[str, int],
-    num_to_discard: int,
-    target_recipe: dict[str, int],
-) -> dict[str, int]:
-    """Selecciona `num_to_discard` cartas priorizando descartar excedentes."""
-    working = dict(resources)
-    discarded: dict[str, int] = {r: 0 for r in RESOURCES}
-
-    for _ in range(num_to_discard):
-        available = [r for r in RESOURCES if working[r] > 0]
-        if not available:
-            break
-        # Descartar primero el recurso con mayor superávit respecto a la receta objetivo
-        worst_res = max(
-            available,
-            key=lambda r: (working[r] - target_recipe.get(r, 0), working[r]),
-        )
-        working[worst_res] -= 1
-        discarded[worst_res] += 1
-
-    return {r: amt for r, amt in discarded.items() if amt > 0}
 
 
 def can_afford(resources: dict[str, int], item_name: str) -> bool:

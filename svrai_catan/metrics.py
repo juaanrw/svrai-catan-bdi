@@ -141,7 +141,7 @@ class TournamentSummary:
             f"  • Cartas perdidas por '7':   {total_discards} ({total_discards / n:.1f}/partida)",
             "-" * 74,
             " DESGLOSE POR AGENTE:",
-            f"  {'Agente':<14} {'Tipo':<14} {'Victorias':>11} {'PV med':>8} {'Trueques':>10} {'Descartes':>10}",
+            f"  {'Agente':<15} {'Tipo':<17} {'Victorias':>11} {'PV med':>7} {'Trueques':>9} {'Descartes':>10}",
         ]
 
         agent_names = list(self.games[0].per_agent.keys())
@@ -157,7 +157,7 @@ class TournamentSummary:
             discards = sum(g.per_agent[name].cards_discarded_to_robber for g in self.games)
             win_str = f"{wins} ({100.0 * wins / n:4.1f}%)"
             lines.append(
-                f"  {name:<14} {a_type:<14} {win_str:>11} {avg_vp:>8.2f} {trades:>10} {discards:>10}"
+                f"  {name:<15} {a_type:<17} {win_str:>11} {avg_vp:>7.2f} {trades:>9} {discards:>10}"
             )
 
         type_wins = self.win_counts_by_type()

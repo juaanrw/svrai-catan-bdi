@@ -26,7 +26,7 @@ from ..heuristics import (
 )
 from ..ontology import (
     BUILD_COSTS,
-     DICE_PIPS,
+    DICE_PIPS,
     RESOURCES,
     ACLMessage,
     Action,
@@ -35,7 +35,7 @@ from ..ontology import (
     TradeOffer,
 )
 from ..percepts import Percept, PublicEvent
-from . reactive_agent import ReactiveHeuristicAgent
+from .reactive_agent import ReactiveHeuristicAgent
 
 
 class BDIAgent(ReactiveHeuristicAgent):
@@ -48,6 +48,7 @@ class BDIAgent(ReactiveHeuristicAgent):
     ) -> None:
         super().__init__(name=name, max_trade_proposals_per_turn=max_trade_proposals_per_turn)
         self.agent_type = "BDI_Fase2"
+        self._setup_covered_resources: set[str] = set()
 
         # 1. CREENCIAS: estimación de cuántos recursos de cada tipo tiene cada rival
         self.creencias_manos_rivales: dict[str, dict[str, float]] = {}
@@ -57,6 +58,7 @@ class BDIAgent(ReactiveHeuristicAgent):
 
     def reset_for_new_game(self) -> None:
         super().reset_for_new_game()
+        self._setup_covered_resources = set()
         self.creencias_manos_rivales = {}
         self.intencion_actual = "SETTLEMENT"
 
@@ -456,7 +458,7 @@ class BDIAgent(ReactiveHeuristicAgent):
     # ==================================================================
     # 4. NEGOCIACIÓN CONTRACT NET BASADA EN VALOR / UTILIDAD
     # ==================================================================
-    def _try_propose_reactive_trade(self, percept: Percept) -> Action | None:
+    def _try_propose_trade(self, percept: Percept) -> Action | None:
         """Inicia un CFP (Call for Proposal) cambiando el excedente de MENOR valor
         por el recurso necesario de MAYOR valor que creemos disponible en los rivales.
         """
@@ -706,7 +708,3 @@ class BDIAgent(ReactiveHeuristicAgent):
         if total <= 0:
             return 0.0
         return sum(cant * valores[r] for r, cant in mano_creida.items()) / total
-
-    def _current_target_recipe(self, percept: Percept) -> dict[str, int]:
-        """Usa la intención persistente BDI como receta objetivo."""
-        return BUILD_COSTS[self.intencion_actual]

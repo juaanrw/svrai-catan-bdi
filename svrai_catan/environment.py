@@ -222,6 +222,10 @@ class CatanSimulationEnvironment:
         metrics.total_messages = len(self.trade_channel.message_log)
         for name, eng_p in self.engine_players.items():
             metrics.per_agent[name].final_victory_points = eng_p.victoryPoints
+            agent_obj = self.agents_by_name[name]
+            metrics.per_agent[name].machiavellian_blocks = int(
+                getattr(agent_obj, "bloqueos_maquiavelicos", 0)
+            )
 
         for msg in self.trade_channel.message_log:
             if msg.sender in metrics.per_agent:

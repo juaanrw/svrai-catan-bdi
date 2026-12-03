@@ -1,33 +1,91 @@
-"""Punto de entrada por consola para ejecutar y verificar el MVP (Fase 1 SVRAI).
+"""Punto de entrada por consola para ejecutar y verificar el proyecto SVRAI (Fases 1, 2 y 3).
 
 Ejemplos de uso desde la carpeta `proyecto/`:
-    python run_mvp.py                      # Simula 1 partida con traza detallada + resumen
-    python run_mvp.py --games 20           # Simula un torneo rápido de 20 partidas
-    python run_mvp.py --games 50 --seed 42 # Torneo reproducible de 50 partidas
+    python run_mvp.py                             # 1 partida Fase 3 (1 Maquiavélico vs 3 Reactivos)
+    python run_mvp.py --mode 1maq --games 50      # Torneo Fase 3 (1 Maquiavélico vs 3 Reactivos)
+    python run_mvp.py --mode fase3 --games 50     # Torneo Fase 3 (2 Maquiavélicos vs 2 Reactivos)
+    python run_mvp.py --mode maq_vs_bdi --games 50 # Duelo Fase 3 (Maquiavélico) vs Fase 2 (BDI)
+    python run_mvp.py --mode 1bdi --games 50      # Torneo Fase 2 (1 BDI vs 3 Reactivos)
+    python run_mvp.py --mode mvp --games 20       # Torneo Fase 1 MVP (4 Reactivos)
 """
 
 from __future__ import annotations
 
 import argparse
 
-from svrai_catan.agents import ReactiveHeuristicAgent
+from svrai_catan.agents import (
+    BaseAgent,
+    BDIAgent,
+    MachiavellianBDIAgent,
+    ReactiveHeuristicAgent,
+)
 from svrai_catan.environment import CatanSimulationEnvironment
 from svrai_catan.metrics import TournamentSummary
 
 
-def build_mvp_agents() -> list[ReactiveHeuristicAgent]:
-    """Instancia los 4 agentes reactivos/heurísticos del MVP."""
+def build_agents(mode: str = "1maq") -> list[BaseAgent]:
+    """Instancia los 4 agentes según la configuración experimental elegida."""
+    if mode == "mvp":
+        return [
+            ReactiveHeuristicAgent(name="Reactivo_1"),
+            ReactiveHeuristicAgent(name="Reactivo_2"),
+            ReactiveHeuristicAgent(name="Reactivo_3"),
+            ReactiveHeuristicAgent(name="Reactivo_4"),
+        ]
+    if mode == "1bdi":
+        return [
+            BDIAgent(name="BDI_1"),
+            ReactiveHeuristicAgent(name="Reactivo_1"),
+            ReactiveHeuristicAgent(name="Reactivo_2"),
+            ReactiveHeuristicAgent(name="Reactivo_3"),
+        ]
+    if mode == "fase2":
+        return [
+            BDIAgent(name="BDI_1"),
+            ReactiveHeuristicAgent(name="Reactivo_1"),
+            BDIAgent(name="BDI_2"),
+            ReactiveHeuristicAgent(name="Reactivo_2"),
+        ]
+    if mode == "fase3":
+        return [
+            MachiavellianBDIAgent(name="Maquiavelico_1"),
+            ReactiveHeuristicAgent(name="Reactivo_1"),
+            MachiavellianBDIAgent(name="Maquiavelico_2"),
+            ReactiveHeuristicAgent(name="Reactivo_2"),
+        ]
+    if mode == "maq_vs_bdi":
+        return [
+            MachiavellianBDIAgent(name="Maquiavelico_1"),
+            BDIAgent(name="BDI_1"),
+            MachiavellianBDIAgent(name="Maquiavelico_2"),
+            BDIAgent(name="BDI_2"),
+        ]
+    # Por defecto ("1maq"): 1 Agente Inteligente Maquiavélico (Fase 3) vs 3 Reactivos
     return [
-        ReactiveHeuristicAgent(name="Agente_1"),
-        ReactiveHeuristicAgent(name="Agente_2"),
-        ReactiveHeuristicAgent(name="Agente_3"),
-        ReactiveHeuristicAgent(name="Agente_4"),
+        MachiavellianBDIAgent(name="Maquiavelico_1"),
+        ReactiveHeuristicAgent(name="Reactivo_1"),
+        ReactiveHeuristicAgent(name="Reactivo_2"),
+        ReactiveHeuristicAgent(name="Reactivo_3"),
     ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Simulador Multi-Agente sobre Catán - Fase 1 (MVP SVRAI)"
+        description="Simulador Multi-Agente sobre Catán - SVRAI (Fases 1, 2 y 3)"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["1maq", "fase3", "maq_vs_bdi", "1bdi", "fase2", "mvp"],
+        default="1maq",
+        help=(
+            "Configuración experimental: "
+            "'1maq' (1 Maquiavélico vs 3 Reactivos), "
+            "'fase3' (2 Maquiavélicos vs 2 Reactivos), "
+            "'maq_vs_bdi' (2 Maquiavélicos vs 2 BDI), "
+            "'1bdi' (1 BDI vs 3 Reactivos), "
+            "'fase2' (2 BDI vs 2 Reactivos), "
+            "'mvp' (4 Reactivos)."
+        ),
     )
     parser.add_argument(
         "--games",
@@ -64,8 +122,8 @@ def main() -> None:
 
     for i in range(args.games):
         game_seed = (args.seed + i) if args.seed is not None else None
-        agents = build_mvp_agents()
-        # Rotar el orden de asiento en torneos de varias partidas para evitar sesgo de salida
+        agents = build_agents(args.mode)
+        # Rotar el orden de asiento en torneos de varias partidas para eliminar sesgo de salida
         if args.games > 1:
             shift = i % 4
             agents = agents[shift:] + agents[:shift]

@@ -14,7 +14,11 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from svrai_catan.agents import ReactiveHeuristicAgent
+from svrai_catan.agents import (
+    BDIAgent,
+    MachiavellianBDIAgent,
+    ReactiveHeuristicAgent,
+)
 from svrai_catan.environment import CatanSimulationEnvironment
 from svrai_catan.ontology import (
     ACLMessage,
@@ -78,9 +82,9 @@ class TestCatanMVP(unittest.TestCase):
         eng_p1.victoryPoints = 9
         env._sync_visible_vp(eng_p1)
 
-        # Agente_2 quiere construir CIUDAD (tiene 2 ORE, 2 WHEAT; necesita ORE y le sobra WOOD)
+        # Agente_2 no tiene ORE (0) y le sobra WOOD (2) -> acepta de forma reactiva
         eng_p2 = env.engine_players["Agente_2"]
-        eng_p2.resources = {"ORE": 2, "WHEAT": 2, "WOOD": 2, "BRICK": 0, "SHEEP": 0}
+        eng_p2.resources = {"ORE": 0, "WHEAT": 2, "WOOD": 2, "BRICK": 1, "SHEEP": 1}
 
         cfp = ACLMessage(
             msg_id=1,
@@ -112,9 +116,9 @@ class TestCatanMVP(unittest.TestCase):
         env.engine_players["Agente_1"].resources = {
             "ORE": 2, "BRICK": 1, "WOOD": 1, "WHEAT": 1, "SHEEP": 0
         }
-        # Agente_3 busca ciudad (necesita ORE, le sobra SHEEP) -> aceptará
+        # Agente_3 no tiene ORE (0) y le sobra SHEEP (2) -> aceptará
         env.engine_players["Agente_3"].resources = {
-            "ORE": 2, "WHEAT": 2, "SHEEP": 2, "BRICK": 0, "WOOD": 0
+            "ORE": 0, "WHEAT": 2, "SHEEP": 2, "BRICK": 1, "WOOD": 1
         }
         # Agentes 2 y 4 sin SHEEP -> rechazarán
         env.engine_players["Agente_2"].resources = {
@@ -179,6 +183,107 @@ class TestCatanMVP(unittest.TestCase):
         action = agents[0].step(percept)
         self.assertEqual(action.action_type, ActionType.BUILD_SETTLEMENT)
         self.assertIn(action.vertex, percept.legal_moves.settlements)
+
+    def test_bdi_resource_valuation_and_beliefs(self) -> None:
+        """Verifica que `BDIAgent` rastrea creencias y valora más lo que necesita y escasea."""
+        bdi = BDIAgent("BDI_1")
+        others = [ReactiveHeuristicAgent(f"R_{i}") for i in range(1, 4)]
+        env = CatanSimulationEnvironment([bdi, *others], seed=19)
+        env._run_initial_setup_phase()
+
+        # Configurar un estado conocido: BDI_1 busca CIUDAD (le falta ORE, le sobra WOOD)
+        eng_bdi = env.engine_players["BDI_1"]
+        eng_bdi.resources = {"ORE": 2, "WHEAT": 2, "WOOD": 3, "BRICK": 0, "SHEEP": 0}
+
+        # Simular producción pública donde los rivales acumulan mucha WOOD y ningún ORE
+        env._record_event("RESOURCES_PRODUCED", "R_1", {"resources": {"WOOD": 4}})
+        env.engine_players["R_1"].resources["WOOD"] += 4
+
+        percept = env.build_percept("BDI_1", GamePhase.TURN_PLAY)
+        bdi.perceive(percept)
+
+        self.assertEqual(bdi.intencion_actual, "CITY")
+        self.assertGreater(bdi.creencias_manos_rivales["R_1"]["WOOD"], 0.0)
+
+        val_ore = bdi.calcular_valor_recurso("ORE", percept)
+        val_wheat = bdi.calcular_valor_recurso("WHEAT", percept)
+        val_wood = bdi.calcular_valor_recurso("WOOD", percept)
+
+        # ORE (le falta 1 y es escaso) > WHEAT (reservado para ciudad) > WOOD (excedente y abundante)
+        self.assertGreater(val_ore, val_wheat)
+        self.assertGreater(val_wheat, val_wood)
+
+        # En Contract Net: BDI rechaza cambiar WHEAT (reservado) por WOOD (bajo valor)
+        cfp_malo = ACLMessage(
+            msg_id=1,
+            performative=Performative.CFP,
+            sender="R_1",
+            receiver="BDI_1",
+            content=TradeOffer("WOOD", 1, "WHEAT", 1),
+            conversation_id=1,
+        )
+        acepta_malo, _ = bdi.evaluate_trade_cfp(cfp_malo, percept)
+        self.assertFalse(acepta_malo)
+
+        # Pero BDI acepta encantado cambiar WOOD (bajo valor) por ORE (alto valor)
+        cfp_bueno = ACLMessage(
+            msg_id=2,
+            performative=Performative.CFP,
+            sender="R_1",
+            receiver="BDI_1",
+            content=TradeOffer("ORE", 1, "WOOD", 1),
+            conversation_id=2,
+        )
+        acepta_bueno, utilidad = bdi.evaluate_trade_cfp(cfp_bueno, percept)
+        self.assertTrue(acepta_bueno)
+        self.assertIsNotNone(utilidad)
+        self.assertGreater(utilidad, 1.5)  # type: ignore[arg-type]
+
+    def test_machiavellian_agent_blocks_leader_near_10_vp(self) -> None:
+        """Verifica (Fase 3) que `MachiavellianBDIAgent` bloquea trueques con rivales en >= 8 PV."""
+        maq = MachiavellianBDIAgent("Maquiavelico_1")
+        others = [ReactiveHeuristicAgent(f"R_{i}") for i in range(1, 4)]
+        env = CatanSimulationEnvironment([maq, *others], seed=29)
+        env._run_initial_setup_phase()
+
+        # Maquiavelico_1 necesita ORE para ciudad y le sobra WOOD
+        eng_maq = env.engine_players["Maquiavelico_1"]
+        eng_maq.resources = {"ORE": 2, "WHEAT": 2, "WOOD": 3, "BRICK": 0, "SHEEP": 0}
+
+        # R_1 tiene 9 PV visibles (a punto de ganar); R_2 tiene solo 3 PV visibles
+        env.engine_players["R_1"].victoryPoints = 9
+        env._sync_visible_vp(env.engine_players["R_1"])
+        env.engine_players["R_2"].victoryPoints = 3
+        env._sync_visible_vp(env.engine_players["R_2"])
+
+        percept = env.build_percept("Maquiavelico_1", GamePhase.TURN_PLAY)
+
+        # Misma oferta ventajosa en recursos (me dan 1 ORE, pido 1 WOOD):
+        # 1) Si viene de R_1 (9 PV) -> BLOQUEO MAQUIAVÉLICO
+        cfp_lider = ACLMessage(
+            msg_id=10,
+            performative=Performative.CFP,
+            sender="R_1",
+            receiver="Maquiavelico_1",
+            content=TradeOffer("ORE", 1, "WOOD", 1),
+            conversation_id=10,
+        )
+        acepta_lider, util_lider = maq.evaluate_trade_cfp(cfp_lider, percept)
+        self.assertFalse(acepta_lider)
+        self.assertEqual(util_lider, -100.0)
+        self.assertGreaterEqual(maq.bloqueos_maquiavelicos, 1)
+
+        # 2) Si viene de R_2 (3 PV) -> ACEPTA
+        cfp_seguro = ACLMessage(
+            msg_id=11,
+            performative=Performative.CFP,
+            sender="R_2",
+            receiver="Maquiavelico_1",
+            content=TradeOffer("ORE", 1, "WOOD", 1),
+            conversation_id=11,
+        )
+        acepta_seguro, _ = maq.evaluate_trade_cfp(cfp_seguro, percept)
+        self.assertTrue(acepta_seguro)
 
 
 if __name__ == "__main__":

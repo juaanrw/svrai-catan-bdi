@@ -2,7 +2,7 @@
 
 Proyecto final de la asignatura **Síntesis, Verificación y Razonamiento de Agentes Inteligentes (SVRAI)**.
 
-Este repositorio contiene la **Fase 1 (MVP)** funcional: un ecosistema de **4 agentes autónomos** integrados sobre el motor open-source [`catan-rl`](./catan-rl) actuando como *caja negra* de validación de reglas y tablero hexagonal, ejecutándose de forma rápida por consola (*headless*, sin dependencia de `pygame`).
+Este repositorio contiene las **Fases 1 (MVP), 2 (BDI + Contract Net) y 3 (Teoría de Juegos / Inteligencia Maquiavélica y Experimentación)** funcionales: un ecosistema de **4 agentes autónomos** integrados sobre el motor open-source [`catan-rl`](./catan-rl) actuando como *caja negra* de validación de reglas y tablero hexagonal, ejecutándose de forma rápida por consola (*headless*, sin dependencia de `pygame`).
 
 ---
 
@@ -17,23 +17,32 @@ proyecto/
 │   ├── heuristics.py                # Heurísticas espaciales estáticas (pips de dados, caminos, ladrón, descarte)
 │   ├── protocol.py                  # Canal de negociación mediante paso de mensajes (CFP / PROPOSE / REFUSE / AWARD)
 │   ├── environment.py               # Adaptador headless de catan-rl y bucle del simulador de 4 jugadores
-│   ├── metrics.py                   # Recolección de las 4 métricas experimentales de la propuesta
+│   ├── metrics.py                   # Recolección de las 4 métricas experimentales y comparativa por arquitectura
 │   └── agents/
 │       ├── base_agent.py            # Interfaz abstracta BaseAgent: ciclo percibir -> decidir -> actuar
-│       └── reactive_agent.py        # Agente de Fase 1 (MVP): heurísticas estáticas + comercio reactivo 1x1
+│       ├── reactive_agent.py        # Fase 1 (MVP): heurísticas estáticas + comercio reactivo ingenuo 1x1
+│       ├── bdi_agent.py             # Fase 2 (BDI): creencias de manos rivales + valor de recursos + CNP
+│       └── machiavellian_agent.py   # Fase 3 (Teoría de Juegos): bloqueo maquiavélico a líderes + ladrón estratégico
 ├── tests/
-│   └── test_mvp.py                  # Suite de tests unitarios y de integración del MVP
-└── run_mvp.py                       # Script CLI para ejecutar partidas trazadas o torneos por consola
+│   └── test_mvp.py                  # Suite de 9 tests unitarios y de integración (Fases 1, 2 y 3)
+├── run_mvp.py                       # Script CLI para ejecutar partidas trazadas o torneos individuales
+└── run_experiments.py               # Script de experimentación completa (ejecuta los 5 escenarios del informe)
 ```
 
 ---
 
-## Alineación con la Asignatura (Decisiones de Diseño del MVP)
+## Alineación con la Asignatura (Fases 1, 2 y 3)
 
-1. **Entorno con Información Imperfecta (Tema 1):** `CatanSimulationEnvironment` nunca expone las instancias internas de los rivales. Cada agente recibe un objeto `Percept` de solo lectura con su propia mano privada, el estado público del grafo y solo el **tamaño total** de la mano de cada rival (ocultando tipos de recursos y cartas de Punto de Victoria secretas).
-2. **Bucle Percepción–Decisión–Acción explícito (Tema 1 y Tema 2):** `BaseAgent.step(percept)` separa `perceive(percept)` y `decide() -> Action` en todas las subfases (`SETUP_SETTLEMENT`, `SETUP_ROAD`, `DISCARD`, `MOVE_ROBBER`, `TURN_PLAY`).
-3. **Capa Reactiva / Heurística por prioridad (Tema 2):** `ReactiveHeuristicAgent` organiza sus decisiones jerárquicamente (cartas de desarrollo $\rightarrow$ construcción inmediata de ciudades/poblados/caminos según probabilidad estática de dados $\rightarrow$ comercio 1x1 entre jugadores $\rightarrow$ comercio marítimo/banca $\rightarrow$ fin de turno).
-4. **Ontología y Canal de Mensajes preparados para Contract Net (Tema 4):** Los intercambios circulan exclusivamente a través de `TradeChannel` usando performativas FIPA-ACL (`cfp`, `propose`, `refuse`, `accept-proposal`, `reject-proposal`). En este MVP, los agentes aceptan trueques `1x1` de forma puramente reactiva (según necesidad/excedente inmediato, **sin evaluar quién va ganando**), sirviendo como *baseline* experimental exacta frente a las Fases 2 y 3.
+1. **Entorno con Información Imperfecta (Tema 1):** `CatanSimulationEnvironment` nunca expone las instancias internas de los rivales. Cada agente recibe un objeto `Percept` de solo lectura con su propia mano privada, el estado público del grafo y solo el **tamaño total** de la mano de cada rival.
+2. **Fase 1 — Agente Base Reactivo (`ReactiveHeuristicAgent`):** Construye con heurísticas estáticas locales y comercia `1x1` de forma ingenua (cuando tiene `0` de un recurso, ofrece cualquiera del que tenga `>= 2`, sin valorar escasez, sin mantener intenciones persistentes y sin evaluar quién va ganando).
+3. **Fase 2 — Agente Deliberativo BDI + Contract Net (`BDIAgent`, Temas 2 y 4):**
+   - **Creencias (`creencias_manos_rivales`):** Deduce qué recursos tienen los rivales a partir de las tiradas públicas, construcciones, trueques y descartes.
+   - **Intenciones persistentes (`intencion_actual`):** Mantiene un objetivo de construcción activo (`CITY`, `SETTLEMENT`, `ROAD` o `DEV_CARD`) protegiendo sus recursos reservados.
+   - **Valoración de Recursos (`calcular_valor_recurso`) y Contract Net Protocol:** Asigna un valor numérico a cada recurso combinando **cuánto lo necesita para su intención** + **cuánto escasea en las manos de los jugadores según sus creencias**, proponiendo cambiar sus excedentes de **menor valor** por los recursos que necesita de **mayor valor**.
+4. **Fase 3 — Inteligencia Maquiavélica y Teoría de Juegos (`MachiavellianBDIAgent`, Tema 5):**
+   - **Embargo al líder (`_esta_en_embargo`):** Bloquea activamente cualquier trueque con rivales que tengan $\ge 8$ PV visibles (o amenaza equivalente con cartas de desarrollo ocultas), salvo que el intercambio permita al propio agente maquiavélico alcanzar su 10º PV y ganar en ese mismo turno.
+   - **Penalización estratégica (`calcular_penalizacion_rival`):** Descuenta de la utilidad del trueque una penalización cuando el rival tiene 6–7 PV, va por delante en el marcador o creemos que busca Mineral/Trigo para completar una Ciudad.
+   - **Adjudicación y ladrón anti-líder:** Adjudica los contratos de Contract Net al contratista con menos puntos de victoria y focaliza el ladrón sobre el jugador más cercano a los 10 PV.
 
 ---
 
@@ -44,20 +53,21 @@ Solo requiere **Python 3.10+** y **`numpy`** (no necesita instalar `pygame` ni `
 Desde la carpeta `proyecto/`:
 
 ```powershell
-# 1. Ejecutar 1 partida completa mostrando toda la traza paso a paso por consola
+# 1. Ejecutar 1 partida demostrativa de Fase 3 (1 Maquiavélico vs 3 Reactivos) con traza paso a paso
 python run_mvp.py
 
-# 2. Ejecutar un torneo rápido de 20 partidas (modo silencioso + tabla de métricas)
-python run_mvp.py --games 20 --seed 42
+# 2. Torneo asimétrico Fase 3: 1 Agente Maquiavélico vs 3 Reactivos
+python run_mvp.py --mode 1maq --games 40 --seed 42
 
-# 3. Ejecutar la suite de tests automatizados de verificación
+# 3. Torneo por parejas Fase 3: 2 Agentes Maquiavélicos vs 2 Reactivos
+python run_mvp.py --mode fase3 --games 40 --seed 42
+
+# 4. Duelo directo: 2 Maquiavélicos (Fase 3) vs 2 BDI puros (Fase 2)
+python run_mvp.py --mode maq_vs_bdi --games 40 --seed 42
+
+# 5. Ejecutar el Plan de Experimentación completo (los 5 escenarios de golpe)
+python run_experiments.py --games 24 --seed 42
+
+# 6. Ejecutar la suite de 9 tests automatizados
 python -m unittest discover -s tests -v
 ```
-
----
-
-## Hoja de Ruta hacia Fases 2 y 3
-
-La arquitectura del MVP deja listos todos los puntos de extensión sin necesidad de reescribir el simulador:
-- **Fase 2 (BDI + Contract Net con Utilidad):** Subclasificar `BaseAgent` en `BDIAgent`, actualizando creencias sobre las manos rivales en `perceive()` a partir de `percept.recent_events` y evaluando escasez/utilidad en `evaluate_trade_cfp()` y `select_trade_partner()`.
-- **Fase 3 (Teoría de Juegos / Inteligencia Maquiavélica):** Incorporar penalización estratégica en la utilidad cuando `percept.public_players[rival].visible_victory_points` se acerque a 10 PV, y lanzar torneos asimétricos (1–2 agentes BDI frente a `ReactiveHeuristicAgent`).

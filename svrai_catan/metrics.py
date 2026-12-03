@@ -31,6 +31,7 @@ class AgentGameStats:
     cities_built: int = 0
     roads_built: int = 0
     dev_cards_bought: int = 0
+    machiavellian_blocks: int = 0
 
 
 @dataclass
@@ -158,6 +159,34 @@ class TournamentSummary:
             lines.append(
                 f"  {name:<14} {a_type:<14} {win_str:>11} {avg_vp:>8.2f} {trades:>10} {discards:>10}"
             )
+
+        type_wins = self.win_counts_by_type()
+        if len(type_wins) > 1:
+            lines.append("-" * 74)
+            lines.append(" COMPARATIVA POR ARQUITECTURA DE AGENTE (Inteligentes vs. No Inteligentes):")
+            for a_type, wins in type_wins.items():
+                type_agents = [
+                    name
+                    for name, st in self.games[0].per_agent.items()
+                    if st.agent_type == a_type
+                ]
+                avg_vp_type = sum(
+                    g.per_agent[name].final_victory_points
+                    for g in self.games
+                    for name in type_agents
+                ) / (n * len(type_agents))
+                per_seat_win_pct = (100.0 * wins / n) / len(type_agents)
+                blocks = sum(
+                    g.per_agent[name].machiavellian_blocks
+                    for g in self.games
+                    for name in type_agents
+                )
+                extra_block = f" | Bloqueos: {blocks}" if blocks > 0 else ""
+                lines.append(
+                    f"  • {a_type:<16} ({len(type_agents)} ag.): "
+                    f"{wins:>3}/{n} vict. ({100.0 * wins / n:5.1f}% total | "
+                    f"{per_seat_win_pct:4.1f}%/agente vs 25% azar) | PV med: {avg_vp_type:.2f}{extra_block}"
+                )
 
         lines.append("=" * 74)
         return "\n".join(lines)
